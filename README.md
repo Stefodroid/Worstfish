@@ -1,9 +1,9 @@
-# WORSTFISH
+﻿# WORSTFISH 1.3.1
 
 **A UCI chess engine that is trying to lose.**
 
 WORSTFISH runs the newest Stockfish underneath, asks for an evaluation of
-every legal move, and deliberately plays the one that is worst for itself —
+every legal move, and deliberately plays the one that is worst for itself â€”
 hanging queens, opening its own king, walking into mate nets. Load it in any
 app that supports UCI engines and watch it get checkmated.
 
@@ -34,7 +34,7 @@ launcher and the config file. No install, no dependencies.
 | `worstfish.exe` | The engine (built with PyInstaller, self-contained). |
 | `worstfish.py` | Source. Python 3.10+, `pip install chess`. |
 | `worstfish.bat` | Python launcher, for apps that prefer a `.bat`. |
-| `worstfish_config.json` | Defaults — depth cap, candidates, suicide weight. |
+| `worstfish_config.json` | Defaults â€” depth cap, candidates, suicide weight. |
 | `stockfish/stockfish.exe` | Stockfish 19 universal (GPLv3, see `stockfish/Copying.txt`). |
 | `tools/selftest.py` | Plays a full game, asserts WORSTFISH gets mated, saves PGN. |
 | `tools/quality.py` | Audits centipawn loss vs Stockfish's best move. |
@@ -42,34 +42,39 @@ launcher and the config file. No install, no dependencies.
 
 ## How it chooses moves
 
-1. **Root sweep** — Stockfish scores every legal move with a MultiPV search.
-2. **Ban the best** — the engine's own top move, and anything within
+1. **Root sweep** â€” Stockfish scores every legal move with a MultiPV search.
+2. **Ban the best** â€” the engine's own top move, and anything within
    `Avoid Best CP` of it, is excluded outright. It cannot play the best move
    even if it wanted to.
-3. **Shortlist** — the N worst remaining moves become candidates.
-4. **Iterative deepening** — each candidate's child position is searched by a
+3. **Shortlist** â€” the N worst remaining moves become candidates.
+4. **Iterative deepening** â€” each candidate's child position is searched by a
    pool of Stockfish workers, shallow first, then deeper every two plies until
    the time budget or `go depth` limit is spent.
-5. **Misery bonus** — exposed king squares, opponent checks and mate threats
+5. **Misery bonus** â€” exposed king squares, opponent checks and mate threats
    against us subtract extra centipawns.
-6. **Play the bottom** — the lowest-scoring candidate wins. Draws are
+6. **Play the bottom** â€” the lowest-scoring candidate wins. Draws are
    penalised, delivering mate is never allowed.
 
 Only forced replies (one legal move, a forced recapture) can ever look decent.
 
 ## Time controls
 
-- `go wtime 300000 btime 300000 winc 2000 binc 2000` — allocates
+- `go wtime 300000 btime 300000 winc 2000 binc 2000` â€” allocates
   `remaining / movestogo + 0.8 * increment`, capped at 15 s per move.
-- `go movetime 1500` — uses up to 1.5 s.
-- `go depth 18` — searches exactly to depth 18, no clock involved.
-- `go infinite` + `stop` — deepens until stopped, then answers.
-- `go ponder` + `ponderhit` — ponders, then switches to clock mode.
-- `go searchmoves ...` — restricts the candidate pool.
+- `go movetime 1500` â€” uses up to 1.5 s.
+- `go depth 18` â€” searches exactly to depth 18, no clock involved.
+- `go infinite` + `stop` â€” deepens until stopped, then answers.
+- `go ponder` + `ponderhit` â€” ponders, then switches to clock mode.
+- `go searchmoves ...` â€” restricts the candidate pool.
 
 Set the app's own depth or time control like you would for Stockfish and the
 engine follows it. Bullet games get shallower checks; long games get the full
 30-depth cap and more precise self-destruction.
+
+The root sweep scales with the clock: under 0.09 s it searches depth 2 with
+4 candidates, under 0.35 s it caps at depth 4 and 8 candidates, above 1.3 s it
+uses the full probe depth. Budget math reserves `Move Overhead` milliseconds
+per move so the GUI always gets its `bestmove` back before the flag falls.
 
 ## Options
 
@@ -89,20 +94,21 @@ Worstness knobs:
 | `Probe Depth` | 7 | Depth of the first sweep across all legal moves. |
 | `Candidates` | 16 | How many of the worst moves get deep re-checks. |
 | `Avoid Best CP` | 25 | Ban moves within this many centipawns of the best move. |
-| `Workers` | 3 | Parallel Stockfish processes (3 workers × 2 threads). |
+| `Workers` | 3 | Parallel Stockfish processes (3 workers Ă— 2 threads). |
 | `Random CP` | 6 | Random jitter among near-equally awful moves. |
 | `Suicide Weight` | 60 | Centipawns subtracted per unit of king exposure. 0 = pure worst-eval move. |
 | `Check Bonus` | 20 | Bonus for giving the opponent checking chances. |
+| `Move Overhead` | 30 | Milliseconds reserved each move for GUI/pipe latency before the clock is touched. |
 | `Stockfish Path` | `stockfish/stockfish.exe` | Swap in a different Stockfish build. |
 
 ## Adding it to a chess app
 
-Any UCI host works: add engine → browse to `worstfish.exe` → protocol UCI.
+Any UCI host works: add engine â†’ browse to `worstfish.exe` â†’ protocol UCI.
 
 - **Cute Chess / cutechess-cli**: `cutechess-cli -engine cmd=worstfish.exe proto=uci`
-- **Arena**: Engines → Install New Engine → select `worstfish.exe` → UCI.
-- **BanksiaGUI**: Engines tab → Add new engine → `worstfish.exe` → UCI.
-- **Lucas Chess**: Engines → New engine → UCI → browse to the exe.
+- **Arena**: Engines â†’ Install New Engine â†’ select `worstfish.exe` â†’ UCI.
+- **BanksiaGUI**: Engines tab â†’ Add new engine â†’ `worstfish.exe` â†’ UCI.
+- **Lucas Chess**: Engines â†’ New engine â†’ UCI â†’ browse to the exe.
 - **lichess-bot and friends**: command points at `worstfish.exe`, protocol `uci`.
 - **python-chess**: `chess.engine.SimpleEngine.popen_uci("worstfish.exe")`
 
@@ -138,10 +144,10 @@ blunders between 566 and 961 cp.
 
 ## License
 
-WORSTFISH source code: **MIT** — see `LICENSE`. Free for anyone to use, copy,
+WORSTFISH source code: **MIT** â€” see `LICENSE`. Free for anyone to use, copy,
 modify, merge, publish, distribute, sublicense and sell.
 
-Bundled Stockfish 19: **GPLv3** — see `stockfish/Copying.txt`,
+Bundled Stockfish 19: **GPLv3** â€” see `stockfish/Copying.txt`,
 `THIRD_PARTY_NOTICES.md` and <https://www.stockfishchess.org>. Stockfish is
 copyright the Stockfish developers.
 
@@ -150,3 +156,4 @@ copyright the Stockfish developers.
 - Engine design and the worst-move logic: WORSTFISH contributors.
 - Evaluation: [Stockfish](https://github.com/official-stockfish/Stockfish) 19.
 - Move generation: [python-chess](https://github.com/niklasf/python-chess).
+

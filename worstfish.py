@@ -26,7 +26,7 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 import chess
 
 NAME = "WORSTFISH"
-VERSION = "1.3"
+VERSION = "1.3.1"
 AUTHOR = "killywilly"
 
 MATE_BASE = 100_000
@@ -45,6 +45,7 @@ DEFAULT_CONFIG = {
     "random_cp": 6,
     "suicide_weight": 60,
     "check_bonus": 20,
+    "move_overhead_ms": 30,
 }
 
 MPV_RE = re.compile(
@@ -184,11 +185,15 @@ class Stockfish:
             if self._readline(remaining).strip() == token:
                 return
 
-    def multipv_search(self, fen: str, depth: int, multipv: int) -> tuple[str | None, dict[int, tuple[str, int, str]]]:
+    def multipv_search(self, fen: str, depth: int, multipv: int,
+                       movetime_ms: int | None = None) -> tuple[str | None, dict[int, tuple[str, int, str]]]:
         multipv = max(1, min(256, int(multipv)))
         self.send(f"setoption name MultiPV value {multipv}")
         self.send(f"position fen {fen}")
-        self.send(f"go depth {max(1, int(depth))}")
+        go = f"go depth {max(1, int(depth))}"
+        if movetime_ms is not None and movetime_ms > 0:
+            go += f" movetime {int(movetime_ms)}"
+        self.send(go)
 
         scores: dict[int, tuple[str, int, str]] = {}
         best: str | None = None
@@ -260,10 +265,11 @@ class SfPool:
     def _acquire(self) -> Stockfish:
         return self.free.get()
 
-    def root(self, fen: str, depth: int, multipv: int) -> tuple[str | None, dict[int, tuple[str, int, str]]]:
+    def root(self, fen: str, depth: int, multipv: int,
+             movetime_ms: int | None = None) -> tuple[str | None, dict[int, tuple[str, int, str]]]:
         sf = self._acquire()
         try:
-            return sf.multipv_search(fen, depth, multipv)
+            return sf.multipv_search(fen, depth, multipv, movetime_ms)
         finally:
             self.free.put(sf)
 
@@ -431,20 +437,33 @@ class WorstFish:
         self._pool_ensure()
 
     # -- time management ----------------------------------------------
-    def _budget(self, params: GoParams, turn: bool) -> tuple[float, bool]:
-        """Returns (seconds, is_time_mode). time_mode False = depth/infinite."""
+    def _budget(self, params: GoParams, turn: bool) -> float:
+        """Seconds we may spend on this move, reserving GUI/round-trip overhead."""
+        overhead = max(0, int(self.config.get("move_overhead_ms", 30))) / 1000.0
+
         if params.movetime is not None and params.movetime > 0:
-            return params.movetime / 1000.0 * 0.95, True
-        base = params.wtime if turn == chess.WHITE else params.btime
-        if base is None:
-            base = params.wtime if params.wtime is not None else params.btime
-        if base is not None and base > 0:
-            inc = params.winc if turn == chess.WHITE else params.binc
-            mtg = params.movestogo if params.movestogo and params.movestogo > 0 else 30
-            alloc = (base / 1000.0) / mtg + (inc or 0) / 1000.0 * 0.8
-            alloc = max(0.05, min(alloc, base / 1000.0 * 0.5, TIME_CAP))
-            return alloc, True
-        return 2.0, True
+            return max(0.02, params.movetime / 1000.0 - overhead)
+
+        base_ms = params.wtime if turn == chess.WHITE else params.btime
+        if base_ms is None:
+            base_ms = params.wtime if params.wtime is not None else params.btime
+        if base_ms is None or base_ms <= 0:
+            return 2.0
+
+        base = base_ms / 1000.0
+        inc = (params.winc if turn == chess.WHITE else params.binc) or 0
+        inc_s = inc / 1000.0
+        mtg = params.movestogo if params.movestogo and params.movestogo > 0 else 40
+
+        alloc = base / mtg + 0.8 * inc_s
+        alloc = min(alloc, base * 0.5, TIME_CAP)
+        alloc -= overhead
+        # When the clock is tighter than the overhead reserve, spend the
+        # thinnest slice that still leaves time for the remaining moves.
+        floor = max(0.004, min(0.02, base / (3.0 * mtg)))
+        alloc = max(floor, alloc)
+        alloc = min(alloc, max(0.004, base - 2 * overhead))
+        return alloc
 
     # -- search --------------------------------------------------------
     def start_search(self, tokens: list[str]) -> None:
@@ -511,9 +530,10 @@ class WorstFish:
         start = time.monotonic()
 
         # ---- search plan -------------------------------------------------
-        clock_budget, time_mode = self._budget(params, board.turn)
+        clock_budget = self._budget(params, board.turn)
         explicit_depth = params.depth if params.depth and params.depth > 0 else None
         infinite = params.infinite or params.ponder
+        fast_mode = False
 
         if explicit_depth is not None:
             root_depth = min(max(4, probe_depth), explicit_depth)
@@ -522,12 +542,37 @@ class WorstFish:
             root_depth = min(probe_depth, cap)
             deadline = None
         else:
-            root_depth = min(probe_depth, cap)
+            # Scale the root sweep to the clock. A bullet move cannot afford
+            # a depth-7 MultiPV sweep over thirty legal moves.
+            budget = clock_budget
+            if budget < 0.09:
+                root_depth = 2
+            elif budget < 0.18:
+                root_depth = 3
+            elif budget < 0.35:
+                root_depth = 4
+            elif budget < 0.7:
+                root_depth = 5
+            elif budget < 1.3:
+                root_depth = 6
+            else:
+                root_depth = min(probe_depth, cap)
+            root_depth = min(root_depth, cap)
             deadline = start + clock_budget
+            fast_mode = budget < 0.13
+            if fast_mode and n_candidates > 4:
+                n_candidates = 4
+            elif budget < 0.35 and n_candidates > 8:
+                n_candidates = 8
 
         # ---- root sweep: rank every legal move ---------------------------
+        root_ms = None
+        if deadline is not None:
+            remaining_ms = max(60.0, (deadline - time.monotonic()) * 1000.0)
+            root_ms = int(min(300.0, remaining_ms * 0.4))
+
         try:
-            _, root = self.pool.root(board.fen(), root_depth, len(legal))
+            _, root = self.pool.root(board.fen(), root_depth, len(legal), root_ms)
         except EngineError:
             raise
 
@@ -564,6 +609,12 @@ class WorstFish:
             shortlist = pool_order[:n_candidates]
         else:
             shortlist = pool_order
+
+        if fast_mode or (deadline is not None and time.monotonic() >= deadline):
+            pool_moves = shortlist or [move for move, _ in ordered[:4]]
+            floor = min(scores_by_move[move] for move in pool_moves)
+            near = [move for move in pool_moves if scores_by_move[move] <= floor + random_cp]
+            return self.rng.choice(near)
 
         # ---- static candidate analysis ----------------------------------
         jobs: list[dict] = []
@@ -700,6 +751,7 @@ class WorstFish:
             "random cp": "random_cp",
             "suicide weight": "suicide_weight",
             "check bonus": "check_bonus",
+            "move overhead": "move_overhead_ms",
         }
         if key in mapping:
             try:
@@ -760,6 +812,7 @@ class WorstFish:
                     self.emit(f"option name Random CP type spin default {DEFAULT_CONFIG['random_cp']} min 0 max 200")
                     self.emit(f"option name Suicide Weight type spin default {DEFAULT_CONFIG['suicide_weight']} min 0 max 500")
                     self.emit(f"option name Check Bonus type spin default {DEFAULT_CONFIG['check_bonus']} min 0 max 500")
+                    self.emit(f"option name Move Overhead type spin default {DEFAULT_CONFIG['move_overhead_ms']} min 0 max 5000")
                     self.emit(f"option name Stockfish Path type string default {DEFAULT_CONFIG['stockfish_path']}")
                     self.emit("uciok")
                 elif cmd == "isready":
