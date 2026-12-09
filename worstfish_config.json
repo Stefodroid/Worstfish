@@ -1,0 +1,13 @@
+{
+  "stockfish_path": "stockfish/stockfish.exe",
+  "probe_depth": 7,
+  "worst_depth": 30,
+  "candidates": 16,
+  "avoid_best_cp": 25,
+  "workers": 3,
+  "hash_mb": 128,
+  "threads": 2,
+  "random_cp": 6,
+  "suicide_weight": 60,
+  "check_bonus": 20
+}
