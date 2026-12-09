@@ -1,4 +1,4 @@
-﻿# WORSTFISH 1.3.2
+﻿# WORSTFISH 1.3.3
 
 **A UCI chess engine that is trying to lose.**
 
@@ -44,7 +44,7 @@ launcher and the config file. No install, no dependencies.
 
 1. **Root sweep** â€” Stockfish scores every legal move with a MultiPV search.
 2. **Ban the best** â€” the engine's own top move, and anything within
-   `Avoid Best CP` of it, is excluded outright. It cannot play the best move
+   `Avoid Best Centipawns` of it, is excluded outright. It cannot play the best move
    even if it wanted to.
 3. **Shortlist** â€” the N worst remaining moves become candidates.
 4. **Iterative deepening** â€” each candidate's child position is searched by a
@@ -93,9 +93,9 @@ Worstness knobs:
 | `Worst Depth` | 30 | Maximum search depth per candidate. `go depth` overrides it. |
 | `Probe Depth` | 7 | Depth of the first sweep across all legal moves. |
 | `Candidates` | 16 | How many of the worst moves get deep re-checks. |
-| `Avoid Best CP` | 25 | Ban moves within this many centipawns of the best move. |
+| `Avoid Best Centipawns` | 25 | Ban moves within this many centipawns of the best move. |
 | `Workers` | 3 | Parallel Stockfish processes (3 workers Ă— 2 threads). |
-| `Random CP` | 6 | Random jitter among near-equally awful moves. |
+| `Random Centipawns` | 6 | Random jitter among near-equally awful moves. |
 | `Suicide Weight` | 60 | Centipawns subtracted per unit of king exposure. 0 = pure worst-eval move. |
 | `Check Bonus` | 20 | Bonus for giving the opponent checking chances. |
 | `Move Overhead` | 30 | Milliseconds reserved each move for GUI/pipe latency before the clock is touched. |
@@ -156,5 +156,6 @@ copyright the Stockfish developers.
 - Engine design and the worst-move logic: WORSTFISH contributors.
 - Evaluation: [Stockfish](https://github.com/official-stockfish/Stockfish) 19.
 - Move generation: [python-chess](https://github.com/niklasf/python-chess).
+
 
 

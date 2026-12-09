@@ -26,7 +26,7 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 import chess
 
 NAME = "WORSTFISH"
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 AUTHOR = "killywilly"
 
 MATE_BASE = 100_000
@@ -38,11 +38,11 @@ DEFAULT_CONFIG = {
     "probe_depth": 7,
     "worst_depth": 30,
     "candidates": 16,
-    "avoid_best_cp": 25,
+    "avoid_best_centipawns": 25,
     "workers": 3,
     "hash_mb": 128,
     "threads": 2,
-    "random_cp": 6,
+    "random_centipawns": 6,
     "suicide_weight": 60,
     "check_bonus": 20,
     "move_overhead_ms": 30,
@@ -376,6 +376,11 @@ class WorstFish:
         self.base = script_dir()
         self.config = dict(DEFAULT_CONFIG)
         self.config.update(config)
+        # Legacy keys from configs written before the centipawn rename.
+        for old, new in (("avoid_best_cp", "avoid_best_centipawns"),
+                         ("random_cp", "random_centipawns")):
+            if old in self.config and new not in config:
+                self.config[new] = self.config[old]
         self.rng = random.Random()
         self.pool: SfPool | None = None
         self.executor: ThreadPoolExecutor | None = None
@@ -522,8 +527,8 @@ class WorstFish:
         cap = max(1, int(self.config.get("worst_depth", 30)))
         probe_depth = max(1, int(self.config.get("probe_depth", 7)))
         n_candidates = max(0, int(self.config.get("candidates", 16)))
-        avoid_best_cp = max(0, int(self.config.get("avoid_best_cp", 25)))
-        random_cp = max(0, int(self.config.get("random_cp", 6)))
+        avoid_best_centipawns = max(0, int(self.config.get("avoid_best_centipawns", 25)))
+        random_centipawns = max(0, int(self.config.get("random_centipawns", 6)))
         suicide_weight = max(0, int(self.config.get("suicide_weight", 60)))
         check_bonus = max(0, int(self.config.get("check_bonus", 20)))
 
@@ -594,11 +599,11 @@ class WorstFish:
         ordered = sorted(scores_by_move.items(), key=lambda item: item[1])
 
         # Hard rule: the engine's own top move never gets played, and neither
-        # does anything close to it. Only moves at least `avoid_best_cp` worse
+        # does anything close to it. Only moves at least `avoid_best_centipawns` worse
         # than the best root score are even allowed into the candidate pool.
         if len(ordered) > 1:
             best_root = ordered[-1][1]
-            keep = [move for move, score in ordered if score < best_root - avoid_best_cp]
+            keep = [move for move, score in ordered if score < best_root - avoid_best_centipawns]
             if not keep:
                 keep = [move for move, score in ordered if score < best_root]
             pool_order = keep or [move for move, _ in ordered]
@@ -622,7 +627,7 @@ class WorstFish:
             if not fast_scores:
                 fast_scores = {move: scores_by_move[move] for move in pool_moves}
             floor = min(fast_scores.values())
-            near = [move for move, score in fast_scores.items() if score <= floor + random_cp]
+            near = [move for move, score in fast_scores.items() if score <= floor + random_centipawns]
             return self.rng.choice(near)
 
         # ---- static candidate analysis ----------------------------------
@@ -726,20 +731,20 @@ class WorstFish:
 
         if deep_best is not None and raw_scores:
             banned = {move for move, raw in raw_scores.items()
-                      if raw >= deep_best - avoid_best_cp}
+                      if raw >= deep_best - avoid_best_centipawns}
             allowed = [move for move in scored_moves if move not in banned]
             if allowed:
                 scored_moves = allowed
 
         best_final = max(scores[move] for move in scored_moves)
-        allowed = [move for move in scored_moves if scores[move] < best_final - avoid_best_cp]
+        allowed = [move for move in scored_moves if scores[move] < best_final - avoid_best_centipawns]
         if not allowed:
             allowed = [move for move in scored_moves if scores[move] < best_final]
         if not allowed:
             allowed = scored_moves
 
         floor = min(scores[move] for move in allowed)
-        near = [move for move in allowed if scores[move] <= floor + random_cp]
+        near = [move for move in allowed if scores[move] <= floor + random_centipawns]
         return self.rng.choice(near) if near else allowed[0]
 
     # -- uci -----------------------------------------------------------
@@ -779,8 +784,10 @@ class WorstFish:
             "worst depth": "worst_depth",
             "probe depth": "probe_depth",
             "candidates": "candidates",
-            "avoid best cp": "avoid_best_cp",
-            "random cp": "random_cp",
+            "avoid best centipawns": "avoid_best_centipawns",
+            "random centipawns": "random_centipawns",
+            "avoid best cp": "avoid_best_centipawns",      # legacy GUI configs
+            "random cp": "random_centipawns",              # legacy GUI configs
             "suicide weight": "suicide_weight",
             "check bonus": "check_bonus",
             "move overhead": "move_overhead_ms",
@@ -839,9 +846,9 @@ class WorstFish:
                     self.emit(f"option name Worst Depth type spin default {DEFAULT_CONFIG['worst_depth']} min 1 max 40")
                     self.emit(f"option name Probe Depth type spin default {DEFAULT_CONFIG['probe_depth']} min 1 max 30")
                     self.emit(f"option name Candidates type spin default {DEFAULT_CONFIG['candidates']} min 0 max 64")
-                    self.emit(f"option name Avoid Best CP type spin default {DEFAULT_CONFIG['avoid_best_cp']} min 0 max 500")
+                    self.emit(f"option name Avoid Best Centipawns type spin default {DEFAULT_CONFIG['avoid_best_centipawns']} min 0 max 500")
                     self.emit(f"option name Workers type spin default {DEFAULT_CONFIG['workers']} min 1 max 16")
-                    self.emit(f"option name Random CP type spin default {DEFAULT_CONFIG['random_cp']} min 0 max 200")
+                    self.emit(f"option name Random Centipawns type spin default {DEFAULT_CONFIG['random_centipawns']} min 0 max 200")
                     self.emit(f"option name Suicide Weight type spin default {DEFAULT_CONFIG['suicide_weight']} min 0 max 500")
                     self.emit(f"option name Check Bonus type spin default {DEFAULT_CONFIG['check_bonus']} min 0 max 500")
                     self.emit(f"option name Move Overhead type spin default {DEFAULT_CONFIG['move_overhead_ms']} min 0 max 5000")
@@ -903,4 +910,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 

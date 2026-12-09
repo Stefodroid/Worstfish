@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Quality audit: how far below Stockfish's best move is WORSTFISH playing?
 
 For a set of positions it asks WORSTFISH for a move, then asks Stockfish
@@ -156,7 +156,7 @@ def main() -> int:
             losses.append(loss)
 
         tag = "?" if loss is None else ("BLUNDER" if loss >= 200 else "mistake" if loss >= 75 else "small")
-        print(f"{i:02d} {move} vs best {best}  loss {loss} cp  [{tag}]")
+        print(f"{i:02d} {move} vs best {best}  loss {loss} centipawns  [{tag}]")
 
     wf.quit()
     sf.quit()
@@ -169,3 +169,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

@@ -3,13 +3,12 @@
   "probe_depth": 7,
   "worst_depth": 30,
   "candidates": 16,
-  "avoid_best_cp": 25,
+  "avoid_best_centipawns": 25,
   "workers": 3,
   "hash_mb": 128,
   "threads": 2,
-  "random_cp": 6,
+  "random_centipawns": 6,
   "suicide_weight": 60,
   "check_bonus": 20,
   "move_overhead_ms": 30
 }
-
