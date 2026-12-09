@@ -32,7 +32,6 @@ AUTHOR = "killywilly"
 MATE_BASE = 100_000
 MATE_FILTER = int(MATE_BASE * 0.9)
 TIME_CAP = 15.0
-DRAW_PENALTY = 3000
 
 DEFAULT_CONFIG = {
     "stockfish_path": os.path.join("stockfish", "stockfish.exe"),
@@ -615,15 +614,11 @@ class WorstFish:
             pool_moves = shortlist or [move for move, _ in ordered[:4]]
             fast_scores: dict[chess.Move, int] = {}
             for move in pool_moves:
-                score = scores_by_move[move]
                 child = board.copy(stack=True)
                 child.push(move)
                 if child.is_checkmate():
                     continue
-                if (child.is_stalemate() or child.is_insufficient_material()
-                        or child.can_claim_threefold_repetition() or child.is_fifty_moves()):
-                    score -= DRAW_PENALTY       # draws are a win for the opponent
-                fast_scores[move] = score
+                fast_scores[move] = scores_by_move[move]
             if not fast_scores:
                 fast_scores = {move: scores_by_move[move] for move in pool_moves}
             floor = min(fast_scores.values())
@@ -633,20 +628,20 @@ class WorstFish:
         # ---- static candidate analysis ----------------------------------
         jobs: list[dict] = []
         scores: dict[chess.Move, int] = dict(scores_by_move)
+        raw_scores: dict[chess.Move, int] = dict(scores_by_move)
         for move in shortlist:
             child = board.copy(stack=True)
             child.push(move)
             if child.is_checkmate():                     # winning is not the job
                 continue
             if child.is_stalemate() or child.is_insufficient_material():
-                scores[move] = scores_by_move[move] - DRAW_PENALTY
+                scores[move] = scores_by_move[move]      # draws are allowed
                 continue
             exposure, checks = misery(child)
             jobs.append({
                 "move": move,
                 "fen": child.fen(),
                 "penalty": suicide_weight * exposure + check_bonus * checks,
-                "guard": bool(child.can_claim_threefold_repetition() or child.is_fifty_moves()),
             })
 
         # ---- iterative deepening over the worst candidates ---------------
@@ -656,6 +651,7 @@ class WorstFish:
             first = max(4, root_depth + 2)
             depths = list(range(first, cap + 1, 2)) or [cap]
 
+        reached_depth = 0
         for depth in depths:
             if stop.is_set():
                 break
@@ -687,15 +683,15 @@ class WorstFish:
                     if result is None:
                         continue
                     kind, value = result
-                    score = uci_score(kind, value, -1) - job["penalty"]
-                    if job["guard"]:
-                        score -= DRAW_PENALTY        # never settle for half a point
-                    scores[job["move"]] = score
+                    raw = uci_score(kind, value, -1)     # our POV, no misery
+                    raw_scores[job["move"]] = raw
+                    scores[job["move"]] = raw - job["penalty"]
                 if stop.is_set():
                     break
                 if deadline is not None and time.monotonic() >= deadline:
                     break
 
+            reached_depth = max(reached_depth, depth)
             if deadline is not None:
                 spent = time.monotonic() - round_start
                 if time.monotonic() + spent > deadline:
@@ -709,9 +705,31 @@ class WorstFish:
                     self.ponderhit_event.clear()
                     break
 
+        # ---- deep veto: ban anything close to Stockfish's own deep best ----
+        deep_best: int | None = None
+        veto_depth = min(cap, max(reached_depth, root_depth + 2))
+        slice_s = None
+        if deadline is not None:
+            slice_s = max(0.0, min(2.0, (deadline - time.monotonic()) * 0.35))
+        if jobs and (deadline is None or slice_s > 0.12) and not stop.is_set():
+            try:
+                verdict = self.pool.evaluate(board.fen(), veto_depth, slice_s, stop.is_set)
+            except EngineError as exc:
+                log(f"veto eval failed: {exc}")
+                verdict = None
+            if verdict is not None:
+                deep_best = uci_score(verdict[0], verdict[1], +1)   # our POV
+
         scored_moves = [move for move in shortlist if move in scores]
         if not scored_moves:
             return shortlist[0]
+
+        if deep_best is not None and raw_scores:
+            banned = {move for move, raw in raw_scores.items()
+                      if raw >= deep_best - avoid_best_cp}
+            allowed = [move for move in scored_moves if move not in banned]
+            if allowed:
+                scored_moves = allowed
 
         best_final = max(scores[move] for move in scored_moves)
         allowed = [move for move in scored_moves if scores[move] < best_final - avoid_best_cp]

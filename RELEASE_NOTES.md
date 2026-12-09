@@ -4,9 +4,9 @@ Stockfish, but it plays the worst moves.
 
 ## Features added
 
-- Draws are now treated as a loss: threefold repetition, fifty-move claims, stalemate and insufficient material are penalised by 3000 cp in both the fast and deep search paths.
+- **Deep veto.** After the candidate search, Stockfish's own deep best move (and anything within `Avoid Best CP` of it) is banned from the shortlist. Moves that would look "brilliant" to an analyser are vetoed the same way the obvious best move already was.
+- Draws allowed again: stalemate, repetition and fifty-move are neutral, as normal chess.
 
 ## Bugfixes
 
-- Bullet/fast path now applies the same repetition/50-move guard as the deep path, so shuffling into a draw is no longer free.
-- Rebuilt from the latest source.
+- Time handling unchanged from 1.3.1: clock-aware root sweep, hard deadline, no flagged games.
