@@ -1,4 +1,4 @@
-﻿# WORSTFISH 1.3.1
+﻿# WORSTFISH 1.3.2
 
 **A UCI chess engine that is trying to lose.**
 
@@ -156,4 +156,5 @@ copyright the Stockfish developers.
 - Engine design and the worst-move logic: WORSTFISH contributors.
 - Evaluation: [Stockfish](https://github.com/official-stockfish/Stockfish) 19.
 - Move generation: [python-chess](https://github.com/niklasf/python-chess).
+
 

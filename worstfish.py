@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 WORSTFISH - a UCI engine that plays the worst move on the board.
 
@@ -26,12 +26,13 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 import chess
 
 NAME = "WORSTFISH"
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 AUTHOR = "killywilly"
 
 MATE_BASE = 100_000
 MATE_FILTER = int(MATE_BASE * 0.9)
 TIME_CAP = 15.0
+DRAW_PENALTY = 3000
 
 DEFAULT_CONFIG = {
     "stockfish_path": os.path.join("stockfish", "stockfish.exe"),
@@ -612,8 +613,21 @@ class WorstFish:
 
         if fast_mode or (deadline is not None and time.monotonic() >= deadline):
             pool_moves = shortlist or [move for move, _ in ordered[:4]]
-            floor = min(scores_by_move[move] for move in pool_moves)
-            near = [move for move in pool_moves if scores_by_move[move] <= floor + random_cp]
+            fast_scores: dict[chess.Move, int] = {}
+            for move in pool_moves:
+                score = scores_by_move[move]
+                child = board.copy(stack=True)
+                child.push(move)
+                if child.is_checkmate():
+                    continue
+                if (child.is_stalemate() or child.is_insufficient_material()
+                        or child.can_claim_threefold_repetition() or child.is_fifty_moves()):
+                    score -= DRAW_PENALTY       # draws are a win for the opponent
+                fast_scores[move] = score
+            if not fast_scores:
+                fast_scores = {move: scores_by_move[move] for move in pool_moves}
+            floor = min(fast_scores.values())
+            near = [move for move, score in fast_scores.items() if score <= floor + random_cp]
             return self.rng.choice(near)
 
         # ---- static candidate analysis ----------------------------------
@@ -625,7 +639,7 @@ class WorstFish:
             if child.is_checkmate():                     # winning is not the job
                 continue
             if child.is_stalemate() or child.is_insufficient_material():
-                scores[move] = 0
+                scores[move] = scores_by_move[move] - DRAW_PENALTY
                 continue
             exposure, checks = misery(child)
             jobs.append({
@@ -675,7 +689,7 @@ class WorstFish:
                     kind, value = result
                     score = uci_score(kind, value, -1) - job["penalty"]
                     if job["guard"]:
-                        score = max(score, 0) + 5
+                        score -= DRAW_PENALTY        # never settle for half a point
                     scores[job["move"]] = score
                 if stop.is_set():
                     break
@@ -871,3 +885,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

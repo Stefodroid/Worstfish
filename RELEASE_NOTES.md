@@ -1,13 +1,12 @@
-# WORSTFISH 1.3.1
+# WORSTFISH 1.3.2
 
 Stockfish, but it plays the worst moves.
 
 ## Features added
 
-- **Time-aware search.** The opening sweep in front of every move now scales with the clock: depth 2 with 4 candidates under 0.09 s, up to the full probe depth above 1.3 s.
-- **Move Overhead option** (default 30 ms) reserves pipe/GUI latency before the clock is touched.
+- Draws are now treated as a loss: threefold repetition, fifty-move claims, stalemate and insufficient material are penalised by 3000 cp in both the fast and deep search paths.
 
 ## Bugfixes
 
-- **No more time losses.** Bullet, blitz and rapid clocks are now respected: per-move budget is capped against remaining time, and a hard deadline stops the search round if wall time runs out.
-- Release zip rebuilt from the clean tree.
+- Bullet/fast path now applies the same repetition/50-move guard as the deep path, so shuffling into a draw is no longer free.
+- Rebuilt from the latest source.
